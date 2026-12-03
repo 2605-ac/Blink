@@ -17,3 +17,7 @@ El código y los archivos del repositorio permiten revisar la implementación.
 
 ## Portafolio
 [Ver portafolio](https://2605-ac.github.io/Portafolio/)
+
+## Video demostrativo
+
+[Ver demostración de BLINK](https://youtube.com/shorts/zB7eB6LKHK0?si=dYOf8QzuTWRZXSbE)
