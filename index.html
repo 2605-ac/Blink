@@ -111,13 +111,15 @@ button:disabled { opacity: .5; }
 <button id="probar" disabled>PROBAR COLOR</button>
 
 <div class="palette" id="palette"></div>
+<label>Intensidad <input id="intensidad" type="range" min="0" max="100" value="75"></label>
+<button id="natural">NATURAL</button><button id="detener" disabled>DETENER CÁMARA</button>
 
 <script type="module">
 import {
   FilesetResolver,
   FaceLandmarker,
   ImageSegmenter
-} from "@mediapipe/tasks-vision";
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/vision_bundle.mjs";
 
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
@@ -150,6 +152,12 @@ let ultimoCambio = 0;
 let ultimoVideo = -1;
 let procesando = false;
 let mascaraPelo = null;
+let activo = false;
+let frameId;
+let ultimoSegmento = -Infinity;
+const detener = document.getElementById("detener");
+document.getElementById("natural").onclick = () => { indice = -1; colorTexto.textContent = "Color: Natural"; };
+detener.onclick = () => { activo = false; cancelAnimationFrame(frameId); video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; mascaraPelo = null; ctx.clearRect(0,0,canvas.width,canvas.height); iniciar.disabled = false; iniciar.textContent = "INICIAR CÁMARA"; detener.disabled = true; probar.disabled = true; estado.textContent = "Cámara detenida."; };
 
 const mascaraCanvas = document.createElement("canvas");
 const mascaraCtx = mascaraCanvas.getContext("2d");
@@ -203,7 +211,7 @@ function detectarPestaneo(resultado) {
     cuadrosCerrados++;
     cuadrosAbiertos = 0;
 
-    if (cuadrosCerrados >= 2) {
+    if (cuadrosCerrados >= 1) {
       ojosCerrados = true;
     }
 
@@ -211,7 +219,7 @@ function detectarPestaneo(resultado) {
     cuadrosAbiertos++;
     cuadrosCerrados = 0;
 
-    if (ojosCerrados && cuadrosAbiertos >= 2) {
+    if (ojosCerrados && cuadrosAbiertos >= 1) {
       if (performance.now() - ultimoCambio > 500) {
         cambiarColor();
         ultimoCambio = performance.now();
@@ -245,7 +253,8 @@ function dibujarPelo() {
   mascaraCtx.putImageData(imagen, 0, 0);
 
   ctx.save();
-  ctx.globalCompositeOperation = "multiply";
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = Number(document.getElementById("intensidad").value) / 100 * 0.65;
   ctx.drawImage(
     mascaraCanvas, 0, 0,
     canvas.width, canvas.height
@@ -253,7 +262,7 @@ function dibujarPelo() {
   ctx.restore();
 
   ctx.save();
-  ctx.globalAlpha = 0.30;
+  ctx.globalAlpha = Number(document.getElementById("intensidad").value) / 100 * 0.45;
   ctx.drawImage(
     mascaraCanvas, 0, 0,
     canvas.width, canvas.height
@@ -262,6 +271,7 @@ function dibujarPelo() {
 }
 
 function animar() {
+  if (!activo) return;
   if (video.readyState >= 2) {
     ctx.drawImage(
       video, 0, 0,
@@ -282,6 +292,8 @@ function animar() {
 
         detectarPestaneo(rostro);
 
+        if (tiempo - ultimoSegmento >= 80) {
+        ultimoSegmento = tiempo;
         hairModel.segmentForVideo(video, tiempo, resultado => {
           const mask = resultado.categoryMask;
 
@@ -293,6 +305,7 @@ function animar() {
             };
           }
         });
+        }
 
       } catch (error) {
         console.error(error);
@@ -307,7 +320,7 @@ function animar() {
     dibujarPelo();
   }
 
-  requestAnimationFrame(animar);
+  frameId = requestAnimationFrame(animar);
 }
 
 async function cargarIA() {
@@ -317,12 +330,12 @@ async function cargarIA() {
 
     // Archivos WASM locales servidos por Vite.
     const files = await FilesetResolver.forVisionTasks(
-      "/mediapipe/wasm"
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm"
     );
 
     faceModel = await FaceLandmarker.createFromOptions(files, {
       baseOptions: {
-        modelAssetPath: "/models/face_landmarker.task",
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
         delegate: "CPU"
       },
       runningMode: "VIDEO",
@@ -332,7 +345,7 @@ async function cargarIA() {
 
     hairModel = await ImageSegmenter.createFromOptions(files, {
       baseOptions: {
-        modelAssetPath: "/models/hair_segmenter.tflite",
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/1/hair_segmenter.tflite",
         delegate: "CPU"
       },
       runningMode: "VIDEO",
@@ -371,10 +384,13 @@ iniciar.onclick = async () => {
     canvas.height = video.videoHeight;
 
     iniciar.textContent = "CÁMARA ACTIVADA";
-    probar.disabled = false;
-
+    activo = true;
+    ultimoVideo = -1;
+    ultimoSegmento = -Infinity;
+    detener.disabled = false;
     animar();
-    await cargarIA();
+    if (!iaLista) await cargarIA();
+    if (activo && iaLista) { probar.disabled = false; estado.textContent = "¡IA ACTIVADA! Pestañea para cambiar el color."; }
 
   } catch (error) {
     console.error(error);
